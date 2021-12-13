@@ -1,4 +1,4 @@
-FROM phpdockerio/php74-fpm:latest
+FROM phpdockerio/php:7.4-fpm
 # https://github.com/bitrixdock/bitrixdock/blob/master/php74/Dockerfile
 
 RUN apt-get update \
