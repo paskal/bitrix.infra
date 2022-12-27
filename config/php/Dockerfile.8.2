@@ -1,0 +1,39 @@
+FROM phpdockerio/php:8.2-fpm
+# https://github.com/bitrixdock/bitrixdock/blob/master/php80/Dockerfile
+
+LABEL org.opencontainers.image.authors="Dmitry Verkhoturov <paskal.07@gmail.com>" \
+      org.opencontainers.image.description="PHP 8.2 with everything needed for Bitrix" \
+      org.opencontainers.image.documentation="https://github.com/paskal/bitrix.infra" \
+      org.opencontainers.image.source="https://github.com/paskal/bitrix.infra.git" \
+      org.opencontainers.image.title="php"
+
+RUN apt-get update \
+    && apt-get -y --allow-downgrades --no-install-recommends install \
+    php8.2-memcached \
+    php8.2-memcache \
+    php8.2-mbstring \
+    php8.2-mysql \
+    php8.2-intl \
+    php8.2-interbase \
+    php8.2-soap \
+    php8.2-gd \
+    php8.2-imagick \
+    php8.2-opcache \
+    php8.2-zip \
+    php-pear php8.2-dev libmcrypt-dev gcc make autoconf libc-dev pkg-config \
+    msmtp \
+    msmtp-mta \
+    sudo \
+    cron \
+    && pecl install mcrypt-1.0.5 \
+    && apt-get clean; rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /usr/share/doc/*
+
+# msmtp to allow email sending
+# msmtp-mta to allow sendmail usage with msmtp
+# sudo to allow create logfile with www-data user
+# cron to run cronjobs in a separate container
+
+RUN usermod -u 1000 www-data
+RUN groupmod -g 1000 www-data
+
+EXPOSE 9000
