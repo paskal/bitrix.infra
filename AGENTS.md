@@ -133,9 +133,42 @@ Production identity (TLS certs, site vhosts, site-specific cron jobs, CSP snippe
 - Container names: not in the public compose; overlay adds `container_name:` to pin prod names
 - `config/updater.yaml`: public file has a generic example; overlay remaps the volume to the private tasks file
 
-## Zabbix: disabled stock triggers
+## Zabbix: our changes to stock templates, and what undoes them
 
-The stock template «MySQL by Zabbix agent 2 active» is not managed in git. Its triggers «Number of internal temporary tables created per second is high» (21204) and «Number of temporary files created per second is high» (21203) are disabled since 03.10.2026: they fired 14 and 7 times in September and no action ever followed (Dmitry: «useless»). The on-disk temporary tables trigger stays on. Re-importing or upgrading that template re-enables both; disable them again afterwards (`trigger.update` with `status: 1`).
+The stock templates are not managed in git; our changes to them live only in the Zabbix database.
+**Importing the upstream template with «update existing» on, the normal way to upgrade it, resets
+every change below**; a Zabbix server upgrade does not touch templates (the server, frontend and agents went to 8.0.0 on 09.11.2026 and every change
+below survived). Whoever imports a stock template re-applies its changes in the same sitting and
+reads them back.
+
+| Template (id), version | Our changes |
+|---|---|
+| `Linux by Zabbix agent active` (10284), 8.0-3 since 29.11.2026 | FS space trigger prototypes recover 5 points below the threshold (section «Disk-space alerts» below); triggers «System name has changed», «Operating system description has changed» and «{HOST.NAME} has been restarted» disabled; FS item prototypes Space: Available, Total and Used disabled; «High CPU utilization» on a 10-minute window instead of 5. A script in `bitrix.infra-private` re-applies and reads back all of it. |
+| `MySQL by Zabbix agent 2 active` (10635), 7.4-3 | «Buffer pool utilization is too low» over a 2-week window; «Number of internal temporary tables created per second is high» (21204) on a 20-minute window and disabled; «Number of temporary files created per second is high» (21203) disabled. Both disabled since 03.10.2026: 14 and 7 alerts in September, no action ever followed (Dmitry: «useless»). The on-disk temporary tables trigger stays on. |
+| `Docker by Zabbix agent 2` (10318), 7.4-1 | 40 of 44 items and 37 of 42 item prototypes disabled, and the agent checks switched from passive to active. Dmitry: «it was my change to make them not active, I dont want direct connection to client». |
+| `SMART by Zabbix agent 2 active` (10537), 7.4-3 | temperature trigger prototypes (19460, 19461) disabled, see the table at the end of this file |
+
+Docker, MySQL, SMART, Memcached, Nginx and Zabbix server health stay on 7.4 by Dmitry's decision
+of 29.11.2026: an import would wipe the changes above for little gain. **No item may become a
+passive (server-to-agent) check**: after any import, `item.get` with `filter: {type: 0}` on the
+hosts returns nothing.
+
+Discovered objects on the hosts survive an import: the 22 triggers disabled by hand on
+`favor-group.ru_yandex.cloud.host` (FS triggers of bind-mounted files and log volumes, SMART
+temperature per disk), the host macros of the `/web` volume, and host-level trigger dependencies.
+
+Import with `deleteMissing` off for items. A stock item that the new version drops may still be
+the master of discovered items on the hosts until discovery re-runs, and deleting a master deletes
+its dependent items with their history and triggers. The Linux 8.0 import dropped `vfs.fs.get`,
+master of every discovered filesystem item until the hourly `vfs.fs.get[short]` discovery ran; it
+was deleted by hand once nothing depended on it.
+
+In 8.0 a trapper item without explicit allowed hosts takes the global macro
+`{$TRAPPER.ALLOWED_HOSTS}`. It is `0.0.0.0/0,::/0` since 29.11.2026 (the default was `127.0.0.1,::1`),
+because the templates in `config/zabbix/templates/` define trapper items without allowed hosts and
+rely on it; port 10051 itself is allow-listed by the firewall (section below).
+
+The Python snippets here need `zabbix-utils` 2.0.5 or newer: 2.0.4 refuses API 8.0.
 
 ## PHPStan Monitoring
 
@@ -216,7 +249,7 @@ space triggers now have a recovery expression five points below the firing thres
 opens above X and closes only below X-5.
 
 Applied to the trigger prototypes in **`Linux by Zabbix agent active`** (templateid 10284), which is
-the lowest level available here: it has no parent and no nested templates, and all four monitored
+the lowest level available here: it has no parent and no nested templates, and all three Linux
 hosts link to it, so every discovered filesystem inherits the change.
 
 | Prototype | Problem | Recovery |
@@ -227,9 +260,10 @@ hosts link to it, so every discovered filesystem inherits the change.
 Thresholds stay per host through the existing macros, and the arithmetic resolves after macro
 substitution, so a host at 95 recovers at 90 without any extra macro.
 
-🚨 **This is a stock Zabbix template, so an upgrade or a re-import of it silently reverts the
-recovery expressions and the flapping returns.** Re-apply after every Zabbix upgrade and after any
-re-import of the Linux template, then confirm the prototypes report `recovery_mode: 1`:
+🚨 **This is a stock Zabbix template, so an import of it silently reverts the recovery
+expressions and the flapping returns.** Re-apply right after every import of the Linux template
+(together with the rest of the Linux row in the section above) and confirm the
+prototypes report `recovery_mode: 1`. The same by hand:
 
 ```python
 import os
@@ -243,11 +277,11 @@ for tid, macro in (('17810', '{$VFS.FS.PUSED.MAX.WARN:"{#FSNAME}"}'),
         recovery_expression=f'max(/{T}/{KEY},5m)<{macro}-5')
 ```
 
-Prototype ids are stable across edits but not across a template re-import, so look them up by name
-if the update fails. Filesystems already discovered keep the old behaviour until the next run of
-`Mounted filesystem discovery`, which is dependent on the active-agent item `vfs.fs.get` and
-therefore cannot be forced with «Execute now»; on 11.09.2026 the two live triggers picked up the
-recovery expression 35 minutes after the prototypes changed.
+The import matches objects by uuid, so the prototype ids survived the 8.0 import; look them up by
+name if an update fails. Filesystems already discovered keep the old behaviour until the next run
+of `Mounted filesystem discovery`, an active-agent check (`vfs.fs.get[short]`, hourly since 8.0)
+that «Execute now» cannot force; on 11.09.2026 the two live triggers picked up the recovery
+expression 35 minutes after the prototypes changed.
 
 The inode triggers (17811, 17812) still have no hysteresis; the same pattern applies with the
 comparison reversed, recovery at `> {$VFS.FS.INODE.PFREE.MIN.*}+5`.
@@ -274,7 +308,7 @@ matters: priority 0 for the allows, the drop sits at priority 1.
 
 ## Zabbix: disabled stock triggers and tuned thresholds (03.10.2026)
 
-Decided by Dmitry after the September alert review (141 problems, about 15 real). Several of these live only in the Zabbix database, not in git, so a template re-import or upgrade silently undoes them; re-apply and read back after any of those.
+Decided by Dmitry after the September alert review (141 problems, about 15 real). Several of these live only in the Zabbix database, not in git, so an import of the template they sit in silently undoes them; re-apply and read back after every such import.
 
 | What | Where it lives | State |
 |---|---|---|
