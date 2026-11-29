@@ -125,9 +125,12 @@ These run on the host machine outside Docker, scheduled via `config/cron/host.cr
 - **Log rotation** — configured in `config/logrotate/`: nginx (weekly for the production access log at 100 MB minimum, monthly for others, reopened via `nginx -s reopen`), PHP (monthly for error, cron and msmtp logs, php-fpm signalled with `USR1`; the site's reserve lead form logs monthly with 3 rotated copies, about four months in all, because they hold personal data), MySQL error and slow logs (monthly, `mysqladmin flush-logs`), duplicity, Bitrix cron logs under `local/cron/`, module logs under `upload/` (`bitrix-upload`, the S-Production log daily with 7 copies) and the FTP logs (daily, 365 copies)
 
 Production public-repository webhook pulls run through `scripts/pull-public.sh`. The wrapper validates
-the `admin` user, repository, branch and origin; temporarily makes only `config/cron` and
-`config/logrotate` writable; restores their root ownership and `0644` file modes on every exit path;
-and rebinds only file-mounted cron or nginx configuration whose inode changed. The initial rollout
+the `admin` user, repository, branch and origin; temporarily makes only `config/cron`,
+`config/logrotate` and `config/mysql` writable; on every exit path restores root ownership of the first
+two, ownership by the mysql container user (1001) of the third, and `0644` file modes in all three;
+and rebinds only file-mounted cron or nginx configuration whose inode changed. It does not restart
+MySQL: when a pull replaces `config/mysql/my.cnf`, the wrapper and every later pull exit with an error
+naming the restart command until `mysql` is restarted onto the new file. The initial rollout
 must stage the wrapper outside the worktree before switching the private updater task:
 
 ```shell

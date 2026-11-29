@@ -4,7 +4,11 @@ set -eu
 repo=/web
 cron_dir=$repo/config/cron
 logrotate_dir=$repo/config/logrotate
+mysql_dir=$repo/config/mysql
+# Numeric, as in fix-rights.sh: the mysql container runs as uid and gid 1001.
+mysql_owner=1001:1001
 container_cron=/etc/cron.d/tasks
+container_mysql_cnf=/etc/my.cnf.d/my.cnf
 permission_guard_active=0
 
 nginx_bind_files='config/nginx/nginx.conf
@@ -45,18 +49,26 @@ nginx_container_bind_signature() {
   done
 }
 
+# restore_protected_dir <dir> <owner>: the directory and its regular files go
+# back to <owner>, and the files to mode 0644. cron and logrotate skip files
+# that are not root-owned or are group-writable, and mysqld ignores a
+# world-writable option file.
+restore_protected_dir() {
+  sudo -n chown "$2" "$1" || restore_status=1
+  for protected_file in "$1"/*; do
+    [ -f "$protected_file" ] || continue
+    sudo -n chown "$2" "$protected_file" || restore_status=1
+    sudo -n chmod 0644 "$protected_file" || restore_status=1
+  done
+}
+
 restore_protected_permissions() {
   restore_status=0
 
-  echo "pull-public: restoring root ownership and protected file modes"
-  for protected_dir in "$cron_dir" "$logrotate_dir"; do
-    sudo -n chown root:root "$protected_dir" || restore_status=1
-    for protected_file in "$protected_dir"/*; do
-      [ -f "$protected_file" ] || continue
-      sudo -n chown root:root "$protected_file" || restore_status=1
-      sudo -n chmod 0644 "$protected_file" || restore_status=1
-    done
-  done
+  echo "pull-public: restoring protected ownership and file modes"
+  restore_protected_dir "$cron_dir" root:root
+  restore_protected_dir "$logrotate_dir" root:root
+  restore_protected_dir "$mysql_dir" "$mysql_owner"
 
   if [ "$restore_status" -ne 0 ]; then
     echo "pull-public: failed to restore protected ownership or modes" >&2
@@ -152,10 +164,11 @@ esac
 
 git -C "$repo" diff --quiet || fail "$repo has unstaged tracked changes"
 git -C "$repo" diff --cached --quiet || fail "$repo has staged changes"
-[ -z "$(git -C "$repo" ls-files --others --exclude-standard -- config/cron config/logrotate)" ] ||
+[ -z "$(git -C "$repo" ls-files --others --exclude-standard -- config/cron config/logrotate config/mysql)" ] ||
   fail "protected config directories contain untracked files"
 [ -d "$cron_dir" ] || fail "$cron_dir does not exist"
 [ -d "$logrotate_dir" ] || fail "$logrotate_dir does not exist"
+[ -d "$mysql_dir" ] || fail "$mysql_dir does not exist"
 
 old_head=$(git -C "$repo" rev-parse HEAD) || fail "cannot read the current commit"
 
@@ -166,7 +179,7 @@ trap 'on_signal 143' TERM
 permission_guard_active=1
 
 echo "pull-public: granting $deploy_user temporary write access to protected config directories"
-sudo -n chown "$deploy_user:$(id -gn)" "$cron_dir" "$logrotate_dir"
+sudo -n chown "$deploy_user:$(id -gn)" "$cron_dir" "$logrotate_dir" "$mysql_dir"
 
 echo "pull-public: pulling public infrastructure"
 git -C "$repo" pull --ff-only origin master
@@ -236,6 +249,21 @@ if [ "$nginx_runtime_changed" -eq 1 ]; then
   fi
 else
   echo "pull-public: nginx runtime configuration unchanged"
+fi
+
+# my.cnf is a file-level bind, so a pull that replaced it leaves mysqld on the
+# old inode. A restart interrupts the site and drops the buffer pool, so it is
+# left to the operator; the check repeats on every pull until the bind is fresh.
+if container_is_running mysql; then
+  host_mysql_inode=$(inode_or_missing "$mysql_dir/my.cnf")
+  container_mysql_inode=$(docker exec mysql stat -c %i "$container_mysql_cnf" 2>/dev/null) ||
+    fail "pulled $new_head, but cannot read my.cnf inside the mysql container; check its state (restarting or crash-looping?) before restarting it"
+  if [ "$host_mysql_inode" != "$container_mysql_inode" ]; then
+    fail "pulled $new_head, but mysql still reads the previous my.cnf (host inode $host_mysql_inode, container $container_mysql_inode); restart it when convenient: docker restart --timeout 120 mysql"
+  fi
+  echo "pull-public: mysql reads the current my.cnf"
+else
+  echo "pull-public: mysql is stopped; it reads my.cnf when it starts"
 fi
 
 echo "pull-public: deployment complete at $new_head"
