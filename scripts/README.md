@@ -59,7 +59,7 @@ Below is a list of scripts and relevant files found in this directory:
 
 *   **`fix-rights.sh`**
     *   **Type:** Shell script (`.sh`)
-    *   **Purpose:** Sets proper file ownership for containers (UID/GID 1000 for PHP/Nginx, 1001 for MySQL). Must be run after file operations.
+    *   **Purpose:** Sets proper file ownership for containers (UID/GID 1000 for PHP/Nginx, 1001 for the MySQL data, log and socket directories) and the modes of the root-owned cron and logrotate configuration and of `config/mysql`. Must be run after file operations.
     *   **Notes:** Critical for ensuring the application runs correctly after deployment or file changes.
 
 *   **`mysql-dump.sh`**
@@ -74,7 +74,7 @@ Below is a list of scripts and relevant files found in this directory:
 
 *   **`pull-public.sh`**
     *   **Type:** Shell script (`.sh`)
-    *   **Purpose:** Production pull of this repository for the `updater` webhook: validates user, repository, branch and origin, makes the root-owned `config/cron` and `config/logrotate` and the mysql-owned (1001) `config/mysql` writable for the pull only, and restarts `php-cron` or nginx when a file-mounted config changed inode (nginx after a test in a fresh container). It never restarts MySQL: while the container still reads a replaced `config/mysql/my.cnf`, this pull and every later one exit 1 naming `docker restart --timeout 120 mysql`.
+    *   **Purpose:** Production pull of this repository for the `updater` webhook: validates user, repository, branch and origin, makes the root-owned `config/cron` and `config/logrotate` writable for the pull only (under a `flock` on the repository directory shared with `fix-rights.sh`), and restarts `php-cron` or nginx when a file-mounted config changed inode (nginx after a test in a fresh container). It never restarts MySQL: while the container still reads a replaced `config/mysql/my.cnf`, this pull and every later one exit 1 naming `docker restart --timeout 120 mysql`.
     *   **Notes:** See [Automation (host cron)](../Readme.md#automation-host-cron) for the first-time rollout.
 
 *   **`renew-dev.sh`:** Recreates dev from current production or a selected backup; see [Dev site renewal from backup](../Readme.md#routine-operations) for usage and safeguards.

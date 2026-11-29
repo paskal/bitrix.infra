@@ -1,12 +1,13 @@
 #!/usr/bin/env sh
 set -eu
+# Files git writes during the pull must stay world-readable: mysqld (uid 1001)
+# reads config/mysql/my.cnf, which nothing here chmods after the pull.
+umask 022
 
 repo=/web
 cron_dir=$repo/config/cron
 logrotate_dir=$repo/config/logrotate
 mysql_dir=$repo/config/mysql
-# Numeric, as in fix-rights.sh: the mysql container runs as uid and gid 1001.
-mysql_owner=1001:1001
 container_cron=/etc/cron.d/tasks
 container_mysql_cnf=/etc/my.cnf.d/my.cnf
 permission_guard_active=0
@@ -49,15 +50,16 @@ nginx_container_bind_signature() {
   done
 }
 
-# restore_protected_dir <dir> <owner>: the directory and its regular files go
-# back to <owner>, and the files to mode 0644. cron and logrotate skip files
-# that are not root-owned or are group-writable, and mysqld ignores a
-# world-writable option file.
+# restore_protected_dir <dir>: the directory and its regular files go back to
+# root, the directory to mode 0755 and the files to 0644, the state fix-rights.sh
+# sets. cron and logrotate skip files that are not root-owned or are
+# group-writable.
 restore_protected_dir() {
-  sudo -n chown "$2" "$1" || restore_status=1
+  sudo -n chown root:root "$1" || restore_status=1
+  sudo -n chmod 0755 "$1" || restore_status=1
   for protected_file in "$1"/*; do
     [ -f "$protected_file" ] || continue
-    sudo -n chown "$2" "$protected_file" || restore_status=1
+    sudo -n chown root:root "$protected_file" || restore_status=1
     sudo -n chmod 0644 "$protected_file" || restore_status=1
   done
 }
@@ -66,9 +68,8 @@ restore_protected_permissions() {
   restore_status=0
 
   echo "pull-public: restoring protected ownership and file modes"
-  restore_protected_dir "$cron_dir" root:root
-  restore_protected_dir "$logrotate_dir" root:root
-  restore_protected_dir "$mysql_dir" "$mysql_owner"
+  restore_protected_dir "$cron_dir"
+  restore_protected_dir "$logrotate_dir"
 
   if [ "$restore_status" -ne 0 ]; then
     echo "pull-public: failed to restore protected ownership or modes" >&2
@@ -164,13 +165,21 @@ esac
 
 git -C "$repo" diff --quiet || fail "$repo has unstaged tracked changes"
 git -C "$repo" diff --cached --quiet || fail "$repo has staged changes"
-[ -z "$(git -C "$repo" ls-files --others --exclude-standard -- config/cron config/logrotate config/mysql)" ] ||
+[ -z "$(git -C "$repo" ls-files --others --exclude-standard -- config/cron config/logrotate)" ] ||
   fail "protected config directories contain untracked files"
 [ -d "$cron_dir" ] || fail "$cron_dir does not exist"
 [ -d "$logrotate_dir" ] || fail "$logrotate_dir does not exist"
-[ -d "$mysql_dir" ] || fail "$mysql_dir does not exist"
+command -v flock >/dev/null 2>&1 || fail "flock is not installed"
 
 old_head=$(git -C "$repo" rev-parse HEAD) || fail "cannot read the current commit"
+
+# fix-rights.sh, run by cron as root, takes the protected directories back to
+# root. Doing that mid-pull makes git fail to replace a file, so both scripts
+# hold a lock on the repository directory while they change these owners. It is
+# released once the owners are restored; git gets the descriptor closed, so a
+# background gc it starts does not keep holding it.
+exec 9<"$repo"
+flock -w 600 9 || fail "fix-rights.sh still holds the repository lock after 10 minutes"
 
 trap restore_on_exit EXIT
 trap 'on_signal 129' HUP
@@ -179,14 +188,15 @@ trap 'on_signal 143' TERM
 permission_guard_active=1
 
 echo "pull-public: granting $deploy_user temporary write access to protected config directories"
-sudo -n chown "$deploy_user:$(id -gn)" "$cron_dir" "$logrotate_dir" "$mysql_dir"
+sudo -n chown "$deploy_user:$(id -gn)" "$cron_dir" "$logrotate_dir"
 
 echo "pull-public: pulling public infrastructure"
-git -C "$repo" pull --ff-only origin master
+git -C "$repo" pull --ff-only origin master 9<&-
 
 restore_protected_permissions
 permission_guard_active=0
 trap - EXIT HUP INT TERM
+exec 9<&-
 
 new_head=$(git -C "$repo" rev-parse HEAD) || fail "cannot read the updated commit"
 
