@@ -119,6 +119,9 @@ echo "$(ts) phpstan analyse: scope=$SCOPE"
 #   so we can drop --debug and regain parallel-process throughput (~2x faster).
 # - In --debug mode PHPStan emits the file-list to stdout before the XML;
 #   we strip everything before the `<?xml` marker via awk.
+# - --memory-limit=4G: with PHPStan 2.4.0 the single process needs more than
+#   the container's 1536M PHP default for the owned scope; 4G is measured to
+#   be enough.
 #
 # Atomic-write pattern: write to .tmp first, validate, then mv.
 # A truncated/zero-byte/incomplete XML (PHAR corruption, docker exec failure,
@@ -140,7 +143,7 @@ XML_TMP="$LOG_HOST_DIR/${SCOPE}-latest.xml.tmp"
 set +o pipefail
 set +e
 docker exec -u www-data -w /web/prod php \
-  php -d "open_basedir=$OPEN_BASEDIR" "$PHAR_CT" analyse --debug --no-progress --error-format=checkstyle -c "$NEON_CT" \
+  php -d "open_basedir=$OPEN_BASEDIR" "$PHAR_CT" analyse --debug --memory-limit=4G --no-progress --error-format=checkstyle -c "$NEON_CT" \
   2>>"$LOG_HOST_DIR/stderr.log" \
   | awk '/^<\?xml/{f=1} f' \
   >"$XML_TMP"
