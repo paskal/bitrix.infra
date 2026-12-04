@@ -146,11 +146,11 @@ zabbix_export:
               value: tg-agent
   triggers:
     - uuid: e1d1b712bafa4fd0b7a243a0cf108eaf
-      expression: 'last(/Favor-group tg-agent monitoring/leadenrich.status)<>0 and (last(/Favor-group tg-agent monitoring/leadenrich.status)<>3 or min(/Favor-group tg-agent monitoring/leadenrich.status,#2)=3) and length(last(/Favor-group tg-agent monitoring/leadenrich.reason))>=0'
-      name: 'lead enrichment failed on terrty: {ITEM.LASTVALUE2}'
+      expression: 'min(/Favor-group tg-agent monitoring/leadenrich.status,#6)>0 and length(last(/Favor-group tg-agent monitoring/leadenrich.reason))>=0'
+      name: 'lead enrichment failed 6 runs in a row on terrty: {ITEM.LASTVALUE2}'
       opdata: '{ITEM.LASTVALUE2}'
       priority: AVERAGE
-      description: 'Exit 2 = codex returned no answer. The reason item names the cause: "usage limit ... try again at HH:MM" means the ChatGPT quota is spent and the next run after that time recovers by itself, nothing to do; "codex не авторизован" means the token is revoked, run `codex login` on terrty as opc. Exit 3 = a B24 REST read (crm.activity.list) timed out; it alerts only when two runs in a row end with 3, because a single timeout cleared on the next run every time in September 2026 (9 of 9; decision 03.10.2026). Other non-zero codes: see ~/lead-enrich/enrich.log. The length() term only pulls leadenrich.reason into the trigger so {ITEM.LASTVALUE2} resolves.'
+      description: 'Exit 2 = codex returned no answer. The reason item names the cause: "usage limit ... try again at HH:MM" means the ChatGPT quota is spent and the next run after that time recovers by itself, nothing to do; "codex не авторизован" means the token is revoked, run `codex login` on terrty as opc. Exit 3 = a B24 REST read (crm.activity.list) timed out. The trigger fires only when six runs in a row end non-zero (about six hours in the day, longer across the night), because shorter failures cleared by themselves: on the run history 06.09-04.12.2026 the old rule fired 15 times, this one 4 times, each a real outage of 10 to 99 runs (decision 04.12.2026). Other non-zero codes: see ~/lead-enrich/enrich.log. The length() term only pulls leadenrich.reason into the trigger so {ITEM.LASTVALUE2} resolves.'
     - uuid: 62cabf479eab4551b0aa78288a3f77c5
       expression: 'last(/Favor-group tg-agent monitoring/tgagent.adscron.status)<>0 and length(last(/Favor-group tg-agent monitoring/tgagent.adscron.reason))>=0'
       name: 'tg-agent ads-cron run failed: {ITEM.LASTVALUE2}'
