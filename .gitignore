@@ -34,9 +34,6 @@
 # backups
 .synosnap_data/
 
-# beads are not public
-.beads
-
 # keys and certs (defence-in-depth, no known leaks)
 *.pem
 *.key
