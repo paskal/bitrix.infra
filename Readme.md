@@ -72,7 +72,7 @@ You bet! Here is a performance on Yandex.Cloud server with Intel Cascade Lake 8 
 ### Core
 
 - [Nginx](https://www.nginx.com/) ([ghcr.io/paskal/nginx](https://github.com/paskal/bitrix.infra/pkgs/container/nginx)) with [brotli](https://github.com/google/ngx_brotli), HTTP/3 (QUIC) and Lua modules — proxies requests to php-fpm and serves static assets directly
-- [php-fpm](https://www.php.net/manual/en/install.fpm.php) 8.2 / 8.3 / 8.4 / 8.5 ([ghcr.io/paskal/bitrix-php](https://github.com/paskal/bitrix.infra/pkgs/container/bitrix-php)) for Bitrix with msmtp for mail sending
+- [php-fpm](https://www.php.net/manual/en/install.fpm.php) 8.2 / 8.3 / 8.4 / 8.5 / 8.6 ([ghcr.io/paskal/bitrix-php](https://github.com/paskal/bitrix.infra/pkgs/container/bitrix-php)) for Bitrix with msmtp for mail sending
 - [Percona MySQL 8.4](https://www.percona.com/software/mysql-database/percona-server) because of its monitoring capabilities
 - [memcached](https://memcached.org/) for Bitrix cache and user sessions
 - a second instance of the php image running cron (`php-cron`) for Bitrix agents and site jobs, with the same settings as the web PHP
@@ -437,7 +437,7 @@ To start the regular production stack: `COMPOSE_PROFILES=certs,monitoring,hooks 
     - `conf.d/upstream.conf`, `bad_ips.conf`, `status.conf`, `useragents.conf` — generic infrastructure. `bad_ips.conf` holds `$bad_ip` (flag) and `$denied_ip` (403); `useragents.conf` holds `$bad_agent` (flag) and `$denied_agent` (403). Put an entry in a deny map only when it cannot match a real visitor: a self-identified crawler that ignores `robots.txt` or brings no traffic worth the render cost, or an address range whose every request is an attack. Search crawlers that obey `robots.txt` and send visitors do not belong there, and a denied CIDR also denies any legitimate visitor sharing it.
     - Site vhosts live in the private overlay: `private/nginx/sites/*.conf`, mounted as `/etc/nginx/private.conf.d/sites/`
 
-- `php` directory contains the build Dockerfiles (`Dockerfile.8.3`, `Dockerfile.8.4`, `Dockerfile.8.5`) and php configuration, applied on top of package-provided one. `91-disable-functions.ini` disables `system`, `passthru`, `shell_exec`, `popen`, `pcntl_exec`, `pcntl_fork`, `pcntl_signal`, `pcntl_waitpid`, `pcntl_wexitstatus` and `dl`; `exec` and `proc_open` stay for admin tools and acrit.export.
+- `php` directory contains the build Dockerfiles (`Dockerfile.8.2` to `Dockerfile.8.6`) and php configuration, applied on top of package-provided one. `91-disable-functions.ini` disables `system`, `passthru`, `shell_exec`, `popen`, `pcntl_exec`, `pcntl_fork`, `pcntl_signal`, `pcntl_waitpid`, `pcntl_wexitstatus` and `dl`; `exec` and `proc_open` stay for admin tools and acrit.export.
 
 - `logrotate` directory contains the rotation configs listed under [Automation](#automation-host-cron), applied on the host via symlinks in `/etc/logrotate.d/` pointing to `config/logrotate/*`. The symlinks are created by `scripts/disaster-recovery.sh`; on a fresh manual setup, run `ln -sf /web/config/logrotate/* /etc/logrotate.d/` once.
 
@@ -587,12 +587,12 @@ Here are the available profiles and the services they enable:
 
 ### Switching PHP Versions
 
-Dockerfiles for PHP 8.2 (until its end of life on 31 December 2026), 8.3, 8.4 and 8.5 live in `config/php/`, and CI builds every one of them as `ghcr.io/paskal/bitrix-php:<version>`, so switching needs no local build:
+Dockerfiles for PHP 8.2 (until its end of life on 31 December 2026), 8.3, 8.4, 8.5 and 8.6 live in `config/php/`, and CI builds every one of them as `ghcr.io/paskal/bitrix-php:<version>`, so switching needs no local build:
 
 1. In `docker-compose.yml`, change the `image` tag of both `php` and `php-cron` (for example `ghcr.io/paskal/bitrix-php:8.5`) and the `/etc/php/<version>/...` destination paths of the config binds under both services (`90-php.ini`, `91-disable-functions.ini`, `zz-pm.conf`, `xdebug.ini`). With the old paths the files land in a directory the new PHP never reads and the settings silently disappear. `php-cron` has no `build` block; only `php` builds locally, so also point `build.dockerfile` under `php` at the selected version before any local build.
 2. `docker compose pull php php-cron && docker compose up -d php php-cron`, then `docker exec nginx nginx -s reload`: nginx resolves `php:9000` once, when it loads its configuration, so after the php container is recreated with a new address every page answers 502 until nginx reloads. Build locally only after changing a Dockerfile: `docker compose build php`.
 
-The 8.5 image carries `php-memcached` only (`php-memcache` is not packaged for it). Bitrix has no `memcached` session type, and its `'type' => 'memcache'` session handler needs the missing extension, so every request fails on 8.5 until the `.settings.php` session block uses `'general' => array ('type' => 'save_handler.php.ini')`: Bitrix then leaves sessions to PHP's native handler, which `config/php/90-php.ini` points at `memcached-sessions`. The cache block already uses `memcached`.
+The 8.5 and 8.6 images carry `php-memcached` only. Bitrix has no `memcached` session type, and its `'type' => 'memcache'` session handler needs the missing extension, so every request fails on 8.5 and 8.6 until the `.settings.php` session block uses `'general' => array ('type' => 'save_handler.php.ini')`: Bitrix then leaves sessions to PHP's native handler, which `config/php/90-php.ini` points at `memcached-sessions`. The cache block already uses `memcached`.
 
 ## Routine operations
 
