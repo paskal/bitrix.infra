@@ -104,8 +104,8 @@ services:
   php:
     build:
       context: ./config/php
-      dockerfile: Dockerfile.8.5
-    image: ghcr.io/paskal/bitrix-php:8.5
+      dockerfile: Dockerfile.8.6
+    image: ghcr.io/paskal/bitrix-php:8.6
     hostname: php
     depends_on:
       - memcached
@@ -129,14 +129,14 @@ services:
       # Logs
       - ./logs/php:/var/log/php
       # configuration
-      - ./config/php/90-php.ini:/etc/php/8.5/fpm/conf.d/90-php.ini:ro
-      - ./config/php/91-disable-functions.ini:/etc/php/8.5/fpm/conf.d/91-disable-functions.ini:ro
-      - ./config/php/zz-pm.conf:/etc/php/8.5/fpm/pool.d/zz-pm.conf:ro
+      - ./config/php/90-php.ini:/etc/php/8.6/fpm/conf.d/90-php.ini:ro
+      - ./config/php/91-disable-functions.ini:/etc/php/8.6/fpm/conf.d/91-disable-functions.ini:ro
+      - ./config/php/zz-pm.conf:/etc/php/8.6/fpm/pool.d/zz-pm.conf:ro
       # the release drain gate (zz-pm.conf prepends it) and its lock files, written by
       # scripts/site-release.sh of bitrix.infra-private
       - ./config/php/deploy-gate.php:/etc/php/deploy-gate.php:ro
       - ./logs/deploy-gate:/deploy-gate:ro
-      - ./config/php/xdebug.ini:/etc/php/8.5/mods-available/xdebug.ini:ro
+      - ./config/php/xdebug.ini:/etc/php/8.6/mods-available/xdebug.ini:ro
       # for monitoring purposes
       - ./logs/nginx:/var/log/nginx:ro
       # switch timezone from UTC to Moscow
@@ -161,7 +161,7 @@ services:
 
   php-cron:
     command: cron -f
-    image: ghcr.io/paskal/bitrix-php:8.5
+    image: ghcr.io/paskal/bitrix-php:8.6
     hostname: php-cron
     depends_on:
       - memcached
@@ -183,8 +183,8 @@ services:
       # Logs for email sending: msmtp expects to write logs there
       - ./logs/php:/var/log/php
       # configuration
-      - ./config/php/90-php.ini:/etc/php/8.5/cli/conf.d/90-php.ini:ro
-      - ./config/php/91-disable-functions.ini:/etc/php/8.5/cli/conf.d/91-disable-functions.ini:ro
+      - ./config/php/90-php.ini:/etc/php/8.6/cli/conf.d/90-php.ini:ro
+      - ./config/php/91-disable-functions.ini:/etc/php/8.6/cli/conf.d/91-disable-functions.ini:ro
       # Cronjobs
       - ./config/cron/php-cron.cron:/etc/cron.d/tasks:ro
       # switch timezone from UTC to Moscow
