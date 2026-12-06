@@ -16,13 +16,14 @@ RUN apt-get -y --no-install-recommends install \
     php8.5-gd \
     php8.5-imagick \
     php8.5-intl \
+    php8.5-mbstring \
     php8.5-memcached \
     php8.5-mysql \
     php8.5-redis \
     php8.5-soap \
     php8.5-xdebug \
     php8.5-zip
-# Note: opcache and mbstring are built-in to PHP 8.5
+# Note: opcache is built into PHP 8.5
 # Note: php8.5-memcache not available, only memcached
 
 RUN apt-get -y --no-install-recommends install \
