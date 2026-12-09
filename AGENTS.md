@@ -144,9 +144,13 @@ reads them back.
 | Template (id), version | Our changes |
 |---|---|
 | `Linux by Zabbix agent active` (10284), 8.0-3 since 29.11.2026 | FS space trigger prototypes recover 5 points below the threshold (section «Disk-space alerts» below); triggers «System name has changed», «Operating system description has changed» and «{HOST.NAME} has been restarted» disabled; FS item prototypes Space: Available, Total and Used disabled; «High CPU utilization» on a 10-minute window instead of 5. A script in `bitrix.infra-private` re-applies and reads back all of it. |
-| `MySQL by Zabbix agent 2 active` (10635), 7.4-3 | «Buffer pool utilization is too low» over a 2-week window; «Number of internal temporary tables created per second is high» (21204) on a 20-minute window and disabled; «Number of temporary files created per second is high» (21203) disabled. Both disabled since 03.10.2026: 14 and 7 alerts in September, no action ever followed (Dmitry: «useless»). The on-disk temporary tables trigger stays on. |
-| `Docker by Zabbix agent 2` (10318), 7.4-1 | 40 of 44 items and 37 of 42 item prototypes disabled, and the agent checks switched from passive to active. Dmitry: «it was my change to make them not active, I dont want direct connection to client». |
-| `SMART by Zabbix agent 2 active` (10537), 7.4-3 | temperature trigger prototypes (19460, 19461) disabled, see the table at the end of this file |
+| `MySQL by Zabbix agent 2 active` (10635), 7.4-3 | «Buffer pool utilization is too low» over a 2-week window; «Number of internal temporary tables created per second is high» (21204) on a 20-minute window and disabled; «Number of temporary files created per second is high» (21203) disabled. Both disabled since 03.10.2026: 14 and 7 alerts in September, no action ever followed (Dmitry: «useless»). The on-disk temporary tables trigger stays on. «Service has been restarted» (21208) disabled since 09.12.2026. |
+| `Docker by Zabbix agent 2` (10318), 7.4-1 | 40 of 44 items and 37 of 42 item prototypes disabled, and the agent checks switched from passive to active. Dmitry: «it was my change to make them not active, I dont want direct connection to client». Trigger «Docker: Version has changed» (16745) disabled. |
+| `SMART by Zabbix agent 2 active` (10537), 7.4-3 | temperature trigger prototypes (19460, 19461) disabled, see the table at the end of this file; trigger prototype «Disk has been replaced» (19459) disabled |
+| `Nginx by Zabbix agent active` (10633) | trigger «Nginx: Version has changed» (21185) disabled |
+| `Zabbix server health` (10047) | trigger «Zabbix server: Version has changed» (17740) disabled |
+
+Information triggers that fired with nothing to act on are disabled (Dmitry, 09.12.2026: «whatever fired like that and not actionable, just disable»): the four version-change and restart triggers above, «Disk has been replaced», and «MD RAID array is rebuilding» (`config/zabbix/templates/linux-md-raid.yaml`, disabled in the file). «MD RAID array is degraded» (High) stays on.
 
 Docker, MySQL, SMART, Memcached, Nginx and Zabbix server health stay on 7.4 by Dmitry's decision
 of 29.11.2026: an import would wipe the changes above for little gain. **No item may become a

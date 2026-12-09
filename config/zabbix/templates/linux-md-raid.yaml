@@ -33,8 +33,9 @@ zabbix_export:
               expression: 'find(/Linux MD RAID by Zabbix agent active/vfs.file.contents[{$MDSTAT.PATH}],,"regexp","recovery|resync|reshape")=1'
               name: 'MD RAID array is rebuilding'
               opdata: '{ITEM.LASTVALUE}'
+              status: DISABLED
               priority: INFO
-              description: 'An md array is resyncing or rebuilding. Expected after a disk replacement or an unclean shutdown; redundancy returns when it finishes.'
+              description: 'An md array is resyncing or rebuilding. Expected after a disk replacement or an unclean shutdown; redundancy returns when it finishes. Disabled: it fired after every resync with nothing to do, and a lost member already fires «MD RAID array is degraded».'
             - uuid: 743a74897f444b7b83e01827dcf53713
               expression: 'nodata(/Linux MD RAID by Zabbix agent active/vfs.file.contents[{$MDSTAT.PATH}],30m)=1'
               name: 'MD RAID status has not been read for 30m'
