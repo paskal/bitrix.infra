@@ -39,7 +39,7 @@ zabbix_export:
               expression: 'nodata(/Favor-group content monitoring/site.brokenlinks.checked,9d)=1'
               name: 'Broken-link check has not reported for 9 days'
               priority: WARNING
-              description: 'The weekly check runs Monday 03:40 UTC from /web/private/cron/host-site.cron. Check /web/logs/broken-links/ for the last run log.'
+              description: 'The weekly check runs Monday 02:40 UTC from /web/private/cron/host-site.cron. Check /web/logs/broken-links/ for the last run log.'
               manual_close: 'YES'
         - uuid: 8c3f2a1b5d4e4f7890abcdef12345678
           name: 'Whitespace issues in reference data'
