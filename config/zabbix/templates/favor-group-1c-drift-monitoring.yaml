@@ -210,7 +210,112 @@ zabbix_export:
                 - $.summary
           master_item:
             key: onec.queues.status
+        - uuid: 02d3a7568c1b486683ec6ca3f21a2662
+          name: '1C server disk: state (raw)'
+          type: HTTP_AGENT
+          key: onec.disk.status
+          delay: 5m
+          history: 7d
+          value_type: TEXT
+          timeout: 15s
+          url: '{$ONEC.DISK.URL}'
+          headers:
+            - name: X-Status-Token
+              value: '{$ONEC.DISK.STATUS.TOKEN}'
+        - uuid: 0fa1428d4ada46de9a08d85126d1e188
+          name: '1C server disk: free space on C:'
+          type: DEPENDENT
+          key: onec.disk.c_free
+          history: 90d
+          value_type: FLOAT
+          units: B
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.c_free_mb
+            - type: MULTIPLIER
+              parameters:
+                - '1048576'
+          master_item:
+            key: onec.disk.status
+          triggers:
+            - uuid: d3b967890bc44a139e871dc6e1be0773
+              expression: 'last(/Favor-group 1C drift monitoring/onec.disk.c_free)>=0 and last(/Favor-group 1C drift monitoring/onec.disk.c_free)<{$ONEC.DISK.C.MIN}'
+              name: 'На диске C: сервера 1С мало места ({HOST.NAME})'
+              opdata: 'свободно {ITEM.LASTVALUE1}'
+              priority: HIGH
+              description: 'Сервер 1С: при заполнении C: запись в базу и часть чтений падают («Недостаточно места на диске», 12.12.2026). Состав: обработка «Диск сервера 1С (favor-group.ru)», команда «Диск: отчёт» (local/scripts/1c/disk-epf/disk.py report).'
+        - uuid: 8763d27d76a342c6b71331f5d68a702d
+          name: '1C server disk: seconds since last measurement'
+          type: DEPENDENT
+          key: onec.disk.checked_age
+          history: 90d
+          units: s
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.checked_age
+          master_item:
+            key: onec.disk.status
+          triggers:
+            - uuid: aae499dbd0074d64839a4a57137e176e
+              expression: 'last(/Favor-group 1C drift monitoring/onec.disk.checked_age)>{$ONEC.DISK.STALE}'
+              name: 'Замер диска сервера 1С не приходил больше часа ({HOST.NAME})'
+              opdata: 'последний удачный замер {ITEM.LASTVALUE1} назад'
+              priority: HIGH
+              description: 'Регламентное задание «Диск сервера 1С» не выполнилось или не может отправить замер. Так же выглядит полный диск C: на сервере 1С, когда 1С уже не может работать.'
+            - uuid: 5703d9b3614f48969edde3f627dd2646
+              expression: 'nodata(/Favor-group 1C drift monitoring/onec.disk.checked_age,1h)=1'
+              name: 'Состояние замера диска сервера 1С не читается ({HOST.NAME})'
+              priority: WARNING
+        - uuid: e5c8200550a74bab90d0d0b7322eeaef
+          name: '1C server disk: measurement failed'
+          type: DEPENDENT
+          key: onec.disk.failed
+          history: 90d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.failed
+          master_item:
+            key: onec.disk.status
+        - uuid: 5c6221c226874582a176d3e5f086cb8a
+          name: '1C server disk: measurement error'
+          type: DEPENDENT
+          key: onec.disk.error
+          history: 90d
+          value_type: TEXT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.error
+          master_item:
+            key: onec.disk.status
+        - uuid: 7e7b49d1741b492ba9c47cc439f26c2d
+          name: '1C server disk: drives'
+          type: DEPENDENT
+          key: onec.disk.summary
+          history: 90d
+          value_type: TEXT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.summary
+          master_item:
+            key: onec.disk.status
       macros:
+        - macro: '{$ONEC.DISK.C.MIN}'
+          value: '5368709120'
+          description: 'Free bytes on C: of the 1C server below which the low-space trigger fires (5 GB)'
+        - macro: '{$ONEC.DISK.STALE}'
+          value: '3600'
+          description: 'Seconds since the last successful disk measurement before the stale trigger (1 h: the measurement runs every 15 min)'
+        - macro: '{$ONEC.DISK.STATUS.TOKEN}'
+          type: SECRET_TEXT
+          description: 'Plain status token; its sha256 is b_option favorgroup.catalog onec_disk_status_token_sha256'
+        - macro: '{$ONEC.DISK.URL}'
+          value: 'https://favor-group.ru/local/ajax/1c-disk.php'
+          description: 'Status address of the 1C server disk measurement'
         - macro: '{$ONEC.DRIFT.STALE}'
           value: '180000'
           description: 'Seconds since the last completed check before the stale trigger (50 h: the check runs daily at 20:00 MSK, one missed day plus margin)'
