@@ -1,0 +1,123 @@
+zabbix_export:
+  version: '8.0'
+  template_groups:
+    - uuid: 95618eb1474e44ac91b00d5c9bc7e33a
+      name: Favor-group
+  templates:
+    - uuid: 3d0a9044cec24ff88508dae09d504f42
+      template: 'Favor-group 1C server'
+      name: 'Favor-group 1C server'
+      description: 'Сервер 1С в офисной сети: активный Zabbix agent 2 с PSK, соединение только наружу на 10051. Свободное место на C:, E:, F: в гигабайтах и служба агента сервера 1С. Включает стоковый «Windows by Zabbix agent active»; его процентные тревоги по дискам выключены макросами ниже, тревоги по службам сужены до службы MS SQL. Дополняет замер диска через 1С (onec.disk.* в «Favor-group 1C drift monitoring»).'
+      templates:
+        - name: 'Windows by Zabbix agent active'
+      groups:
+        - name: Favor-group
+      items:
+        - uuid: 0945fbefa8a44b60b8f03c9398acc28c
+          name: 'Свободно на C:'
+          type: ZABBIX_ACTIVE
+          key: 'vfs.fs.size[C:,free]'
+          delay: 5m
+          history: 90d
+          units: B
+          tags:
+            - tag: component
+              value: storage
+          triggers:
+            - uuid: b07458d6d1614d3f853319d9db06d5b7
+              expression: 'last(/Favor-group 1C server/vfs.fs.size[C:,free])<{$ONEC.SRV.FREE.MIN:"C:"}'
+              name: 'На диске C: сервера 1С свободно меньше {$ONEC.SRV.FREE.MIN:"C:"} ({HOST.NAME})'
+              opdata: 'свободно {ITEM.LASTVALUE}'
+              priority: HIGH
+              description: 'На C: стоят платформа 1С и каталог кластера (srvinfo: журналы регистрации и полнотекстовые индексы баз). Когда место кончается, 1С перестаёт писать в базу и не пускает новые подключения (12.12.2026). Что занимает место: обработка «Диск сервера 1С», команда «Диск: отчёт».'
+        - uuid: 6c6026d38f3943e88c65d8c3d2b214cd
+          name: 'Свободно на E:'
+          type: ZABBIX_ACTIVE
+          key: 'vfs.fs.size[E:,free]'
+          delay: 5m
+          history: 90d
+          units: B
+          tags:
+            - tag: component
+              value: storage
+          triggers:
+            - uuid: ac726cf30c504768938b87e188252d61
+              expression: 'last(/Favor-group 1C server/vfs.fs.size[E:,free])<{$ONEC.SRV.FREE.MIN:"E:"}'
+              name: 'На диске E: сервера 1С свободно меньше {$ONEC.SRV.FREE.MIN:"E:"} ({HOST.NAME})'
+              opdata: 'свободно {ITEM.LASTVALUE}'
+              priority: HIGH
+        - uuid: 44fb53d0d78b433895e1179250b5b2ee
+          name: 'Свободно на F:'
+          type: ZABBIX_ACTIVE
+          key: 'vfs.fs.size[F:,free]'
+          delay: 5m
+          history: 90d
+          units: B
+          tags:
+            - tag: component
+              value: storage
+          triggers:
+            - uuid: cf52dcf67a6c4ff5af8f3b81864e551d
+              expression: 'last(/Favor-group 1C server/vfs.fs.size[F:,free])<{$ONEC.SRV.FREE.MIN:"F:"}'
+              name: 'На диске F: сервера 1С свободно меньше {$ONEC.SRV.FREE.MIN:"F:"} ({HOST.NAME})'
+              opdata: 'свободно {ITEM.LASTVALUE}'
+              priority: HIGH
+        - uuid: 1e36544e6783465ab665560be6bba94b
+          name: 'Служба агента сервера 1С'
+          type: ZABBIX_ACTIVE
+          key: 'service.info["{$ONEC.SRV.SERVICE}",state]'
+          delay: 1m
+          history: 30d
+          valuemap:
+            name: 'Windows service state'
+          tags:
+            - tag: component
+              value: 1c
+          triggers:
+            - uuid: 356f596de21f4b38a1f748b2f1b3a33c
+              expression: 'count(/Favor-group 1C server/service.info["{$ONEC.SRV.SERVICE}",state],#3,"ne","0")=3'
+              name: 'Служба агента сервера 1С не работает ({HOST.NAME})'
+              opdata: '{ITEM.LASTVALUE}'
+              priority: HIGH
+              description: 'Служба {$ONEC.SRV.SERVICE} не в состоянии Running три проверки подряд (3 минуты): 1С недоступна всем пользователям, регламентные задания стоят. «No such service» значит, что служба переименована (новая версия платформы): поправить макрос {$ONEC.SRV.SERVICE}.'
+      macros:
+        - macro: '{$ONEC.SRV.FREE.MIN}'
+          value: 5G
+          description: 'Свободное место на диске сервера 1С, ниже которого срабатывает тревога. С контекстом диска ("C:", "E:", "F:") задаётся отдельно; без контекста действует для всех.'
+        - macro: '{$ONEC.SRV.FREE.MIN:"F:"}'
+          value: 512M
+          description: 'F: на 80 ГБ был почти полон уже при установке агента (0,9 ГБ свободно 12.12.2026), поэтому порог ниже общего.'
+        - macro: '{$ONEC.SRV.SERVICE}'
+          value: '1C:Enterprise 8.3 Server Agent (x86-64)'
+          description: 'Имя службы агента сервера 1С (ragent.exe), как его показывает оснастка «Службы».'
+        - macro: '{$SERVICE.NAME.MATCHES}'
+          value: '^(?:MSSQLSERVER|MSSQL\$.+)$'
+          description: 'Обнаружение служб стокового шаблона только для движка MS SQL; служба 1С проверяется отдельным элементом выше.'
+        - macro: '{$VFS.FS.PUSED.MAX.CRIT}'
+          value: '100'
+          description: 'Процентные тревоги стокового шаблона выключены: диски большие, 90 % занятого места здесь норма; тревоги по дискам выше, в гигабайтах.'
+        - macro: '{$VFS.FS.PUSED.MAX.WARN}'
+          value: '100'
+          description: 'См. {$VFS.FS.PUSED.MAX.CRIT}.'
+      valuemaps:
+        - uuid: a0f0a14d89e5458085a5fc7dd65cca95
+          name: 'Windows service state'
+          mappings:
+            - value: '0'
+              newvalue: Running
+            - value: '1'
+              newvalue: Paused
+            - value: '2'
+              newvalue: 'Start pending'
+            - value: '3'
+              newvalue: 'Pause pending'
+            - value: '4'
+              newvalue: 'Continue pending'
+            - value: '5'
+              newvalue: 'Stop pending'
+            - value: '6'
+              newvalue: Stopped
+            - value: '7'
+              newvalue: Unknown
+            - value: '255'
+              newvalue: 'No such service'
