@@ -96,6 +96,8 @@ WEB_UID="${WEB_UID:-1000}"                         # owner of the web trees (www
 WEB_GID="${WEB_GID:-1000}"
 DEV_ADMIN_USER_IDS="${DEV_ADMIN_USER_IDS-6 92 1560 1561}" # user ids put into the administrators group on dev; unset means these, empty adds none
 DEV_ADMIN_IP_MASK="${DEV_ADMIN_IP_MASK:-255.255.0.0}"      # session/store IP mask of that group on dev
+DEV_SESSION_NAME="${DEV_SESSION_NAME:-DEVSESSID}"          # PHP session cookie name on dev, distinct from production's
+DEV_COOKIE_PREFIX="${DEV_COOKIE_PREFIX:-BITRIX_DEV}"       # Bitrix cookie prefix (main cookie_name) on dev, distinct from production's
 POST_RENEW_HOOK="${POST_RENEW_HOOK:-./private/scripts/renew-dev-post.sh}"
 
 # MySQL variables: production domain as-is as DB name and username, dots and dashes as underscores
@@ -251,6 +253,17 @@ validate_sql_identifier "${PROD_DB}"
 validate_sql_identifier "${DEV_DB}"
 validate_sql_identifier "${DEV_USER}"
 
+# Dev cookie names: letters, digits and underscores only, and never the
+# production defaults, which would bring back the shared-cookie conflict
+for cookie_setting in "DEV_SESSION_NAME=${DEV_SESSION_NAME}" "DEV_COOKIE_PREFIX=${DEV_COOKIE_PREFIX}"; do
+  case "${cookie_setting#*=}" in
+  '' | *[!A-Za-z0-9_]* | [0-9]* | PHPSESSID | BITRIX_SM)
+    echo "${cookie_setting%%=*} must be letters, digits and underscores, start with a letter or underscore and differ from production's PHPSESSID and BITRIX_SM: '${cookie_setting#*=}'" >&2
+    exit 1
+    ;;
+  esac
+done
+
 # Sanity checks before the run
 if [ ! -d "${PROD_LOCATION}" ]; then
   echo "${PROD_LOCATION} (prod location) directory is absent"
@@ -346,13 +359,33 @@ sed \
   -e "s/^\([[:space:]]*\)\$DBLogin[[:space:]]*=.*/\1\$DBLogin = '${DEV_USER}';/" \
   -e "s/^\([[:space:]]*\)\$DBPassword[[:space:]]*=.*/\1\$DBPassword = '${DEV_PASSWORD}';/" \
   "${PROD_LOCATION}/bitrix/php_interface/dbconn.php" >"${dev_dbconn_tmp}"
+# Dev gets its own PHP session cookie name here and its own Bitrix cookie
+# prefix after the restore (main cookie_name below). Both sites spread their
+# cookies to the parent domain and share the crypto key, so with the
+# production names a production page load replaces the dev kernel session
+# cookie, the token in an open dev form goes stale and the next dev login is
+# refused (the admin form shows it as an OTP prompt).
+dev_dbconn_first_line=$(head -n 1 "${dev_dbconn_tmp}")
+case "${dev_dbconn_first_line}" in
+'<?' | '<?php') ;;
+*)
+  echo "${PROD_LOCATION}/bitrix/php_interface/dbconn.php: first line is not a PHP open tag, layout is not supported" >&2
+  exit 1
+  ;;
+esac
+{
+  printf '%s\n' "${dev_dbconn_first_line}" "ini_set('session.name', '${DEV_SESSION_NAME}');"
+  tail -n +2 "${dev_dbconn_tmp}"
+} >"${dev_dbconn_tmp}.session"
+mv -f "${dev_dbconn_tmp}.session" "${dev_dbconn_tmp}"
 sed \
   -e "s/^\([[:space:]]*\)'database'[[:space:]]*=>.*/\1'database' => '${DEV_DB}',/" \
   -e "s/^\([[:space:]]*\)'login'[[:space:]]*=>.*/\1'login' => '${DEV_USER}',/" \
   -e "s/^\([[:space:]]*\)'password'[[:space:]]*=>.*/\1'password' => '${DEV_PASSWORD}',/" \
   "${PROD_LOCATION}/bitrix/.settings.php" >"${dev_settings_tmp}"
 check_dev_db_config "${dev_dbconn_tmp}" \
-  "\$DBName = '${DEV_DB}';" "\$DBLogin = '${DEV_USER}';" "\$DBPassword = '${DEV_PASSWORD}';"
+  "\$DBName = '${DEV_DB}';" "\$DBLogin = '${DEV_USER}';" "\$DBPassword = '${DEV_PASSWORD}';" \
+  "ini_set('session.name', '${DEV_SESSION_NAME}');"
 check_dev_db_config "${dev_settings_tmp}" \
   "'database' => '${DEV_DB}'," "'login' => '${DEV_USER}'," "'password' => '${DEV_PASSWORD}',"
 
@@ -416,6 +449,8 @@ ${mysql_binary_path}/mysql --defaults-extra-file="${mysql_config_inside_containe
 ${mysql_binary_path}/mysql --defaults-extra-file="${mysql_config_inside_container}" -e "update b_option set VALUE = 'Y' where MODULE_ID = 'main' and NAME = 'update_devsrv';" ${DEV_DB}
 # disable external access to the site
 ${mysql_binary_path}/mysql --defaults-extra-file="${mysql_config_inside_container}" -e "update b_option set VALUE = 'Y' where MODULE_ID = 'main' and NAME = 'site_stopped';" ${DEV_DB}
+# own cookie prefix for dev, see the session name in the dev dbconn.php
+${mysql_binary_path}/mysql --defaults-extra-file="${mysql_config_inside_container}" -e "insert into b_option (MODULE_ID, NAME, VALUE) values ('main', 'cookie_name', '${DEV_COOKIE_PREFIX}') on duplicate key update VALUE = '${DEV_COOKIE_PREFIX}';" ${DEV_DB}
 # give admin access to users #6, #92, #1560, #1561
 if [ -n "${admin_access_values}" ]; then
   ${mysql_binary_path}/mysql --defaults-extra-file="${mysql_config_inside_container}" -e "INSERT IGNORE INTO b_user_access (user_id, provider_id, access_code) VALUES ${admin_access_values};" ${DEV_DB}

@@ -697,7 +697,8 @@ the php container, see the `php` volumes in `docker-compose.yml`), `PHP_CONTAINE
 (`./private/mysql-data`, the host path of the container's `/var/lib/mysql`), `WEB_UID` and `WEB_GID`
 (`1000`), `PROD_DB`, `DEV_DB` and `DEV_USER` (derived from the domains with dots and dashes as
 underscores), `DEV_ADMIN_USER_IDS` (`6 92 1560 1561` when unset, user ids added to the administrators
-group on dev; set it empty to add none), `DEV_ADMIN_IP_MASK` (`255.255.0.0`) and `POST_RENEW_HOOK`
+group on dev; set it empty to add none), `DEV_ADMIN_IP_MASK` (`255.255.0.0`), `DEV_SESSION_NAME`
+(`DEVSESSID`), `DEV_COOKIE_PREFIX` (`BITRIX_DEV`) and `POST_RENEW_HOOK`
 (`./private/scripts/renew-dev-post.sh`). The script refuses to run when the dev tree is the
 production tree or nested with it, when the backups sit inside the dev tree, or when the dev
 database or user matches the name or login in the production `dbconn.php`. For example:
@@ -719,6 +720,15 @@ default) so Safari Private Relay can rotate an address within the same `/16` wit
 `255.255.255.255` masks. This slightly broadens the DEV cookie replay boundary, but authentication
 and the session cookie are still required. A session created before the override may require one
 new login.
+
+Dev also gets its own cookie names: the generated `dbconn.php` sets the PHP session name to
+`DEV_SESSION_NAME`, and the main module's `cookie_name` becomes `DEV_COOKIE_PREFIX`. Both sites
+spread their cookies to the parent domain and share the crypto key, so with production's names a
+production page load replaces the dev kernel session cookie, the form token on an open dev page
+goes stale, and the next dev login is refused (the admin form shows that as a one-time password
+prompt). An empty value means the default. The script refuses names that contain anything but
+letters, digits and underscores, start with a digit, or equal production's `PHPSESSID` and
+`BITRIX_SM`.
 
 The dev DB connection files are generated from the production ones with dev credentials and go
 live only after the dump is restored, so the dev site has no database access while the dump is
