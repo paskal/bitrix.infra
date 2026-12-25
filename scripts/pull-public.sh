@@ -8,6 +8,10 @@ repo=/web
 cron_dir=$repo/config/cron
 logrotate_dir=$repo/config/logrotate
 mysql_dir=$repo/config/mysql
+php_cron_file=$cron_dir/php-cron.cron
+# Where the crontab file php-cron has mounted waits while git writes the new version.
+# In .git: same filesystem, and never part of the worktree.
+php_cron_hold=$repo/.git/php-cron.cron.mounted
 container_cron=/etc/cron.d/tasks
 container_mysql_cnf=/etc/my.cnf.d/my.cnf
 permission_guard_active=0
@@ -50,6 +54,34 @@ nginx_container_bind_signature() {
   done
 }
 
+# stale_php_binds <container>: prints the config/php files the container still reads in
+# their previous version, including those the pull removed. The paths come from the
+# container, so they follow its PHP version. Fails when the container cannot be read.
+stale_php_binds() {
+  docker exec "$1" true 2>/dev/null </dev/null || return 1
+  docker inspect --format '{{range .Mounts}}{{.Source}} {{.Destination}}{{"\n"}}{{end}}' "$1" |
+    while read -r host_path container_path; do
+      case "$host_path" in "$repo"/config/php/*) ;; *) continue ;; esac
+      container_inode=$(docker exec "$1" stat -L -c %i "$container_path" 2>/dev/null </dev/null || echo unreadable)
+      [ "$container_inode" = "$(stat -L -c %i "$host_path" 2>/dev/null || echo missing)" ] ||
+        printf ' %s' "${host_path#"$repo"/}"
+    done
+}
+
+# git writes a changed file anew, while the bind mount stays on the old inode. So the
+# mounted crontab is set aside before the merge, gets the new text, and takes its name
+# back: cron in the container reads it within a minute, and nothing it runs is cut off by
+# a restart. It is renamed and never hard-linked, because cron skips a file that has a
+# second link. Does nothing when no crontab is set aside, so it is safe on every exit.
+return_php_cron_file() {
+  [ -e "$php_cron_hold" ] || return 0
+  if [ -e "$php_cron_file" ]; then
+    echo "pull-public: updating the crontab php-cron has mounted"
+    sudo -n cp "$php_cron_file" "$php_cron_hold" || return 1
+  fi
+  sudo -n mv -f "$php_cron_hold" "$php_cron_file"
+}
+
 # restore_protected_dir <dir>: the directory and its regular files go back to
 # root, the directory to mode 0755 and the files to 0644, the state fix-rights.sh
 # sets. cron and logrotate skip files that are not root-owned or are
@@ -82,6 +114,10 @@ restore_on_exit() {
   trap - EXIT
   trap '' HUP INT TERM
   if [ "$permission_guard_active" -eq 1 ]; then
+    if ! return_php_cron_file; then
+      echo "pull-public: failed to put $php_cron_file back from $php_cron_hold" >&2
+      exit_status=1
+    fi
     if ! restore_protected_permissions; then
       exit_status=1
     fi
@@ -163,23 +199,25 @@ git@github.com:paskal/bitrix.infra.git | \
   ;;
 esac
 
+# fix-rights.sh, run by cron as root, takes the protected directories back to
+# root. Doing that mid-pull makes git fail to replace a file, so both scripts
+# hold a lock on the repository directory while they change these owners. It is
+# released once the owners are restored; git gets the descriptor closed, so a
+# background gc it starts does not keep holding it.
+command -v flock >/dev/null 2>&1 || fail "flock is not installed"
+exec 9<"$repo"
+flock -w 600 9 || fail "fix-rights.sh still holds the repository lock after 10 minutes"
+
+# A run that was killed leaves the crontab set aside, which reads as a changed worktree.
+return_php_cron_file || fail "cannot put $php_cron_file back from $php_cron_hold"
 git -C "$repo" diff --quiet || fail "$repo has unstaged tracked changes"
 git -C "$repo" diff --cached --quiet || fail "$repo has staged changes"
 [ -z "$(git -C "$repo" ls-files --others --exclude-standard -- config/cron config/logrotate)" ] ||
   fail "protected config directories contain untracked files"
 [ -d "$cron_dir" ] || fail "$cron_dir does not exist"
 [ -d "$logrotate_dir" ] || fail "$logrotate_dir does not exist"
-command -v flock >/dev/null 2>&1 || fail "flock is not installed"
 
 old_head=$(git -C "$repo" rev-parse HEAD) || fail "cannot read the current commit"
-
-# fix-rights.sh, run by cron as root, takes the protected directories back to
-# root. Doing that mid-pull makes git fail to replace a file, so both scripts
-# hold a lock on the repository directory while they change these owners. It is
-# released once the owners are restored; git gets the descriptor closed, so a
-# background gc it starts does not keep holding it.
-exec 9<"$repo"
-flock -w 600 9 || fail "fix-rights.sh still holds the repository lock after 10 minutes"
 
 trap restore_on_exit EXIT
 trap 'on_signal 129' HUP
@@ -191,7 +229,18 @@ echo "pull-public: granting $deploy_user temporary write access to protected con
 sudo -n chown "$deploy_user:$(id -gn)" "$cron_dir" "$logrotate_dir"
 
 echo "pull-public: pulling public infrastructure"
-git -C "$repo" pull --ff-only origin master 9<&-
+git -C "$repo" fetch origin master 9<&-
+# A crontab the incoming commit adds has nothing to set aside, and one it removes must not
+# come back: the check after the merge reports it missing.
+if [ -e "$php_cron_file" ] &&
+  git -C "$repo" cat-file -e "FETCH_HEAD:${php_cron_file#"$repo"/}" 2>/dev/null &&
+  ! git -C "$repo" diff --quiet HEAD FETCH_HEAD -- "$php_cron_file"; then
+  sudo -n mv "$php_cron_file" "$php_cron_hold"
+fi
+git -C "$repo" merge --ff-only FETCH_HEAD 9<&-
+# The crontab is root-owned, and cron skips it otherwise, so owner and mode are restored
+# only after it has its name back.
+return_php_cron_file
 
 restore_protected_permissions
 permission_guard_active=0
@@ -200,14 +249,17 @@ exec 9<&-
 
 new_head=$(git -C "$repo" rev-parse HEAD) || fail "cannot read the updated commit"
 
-[ -e "$cron_dir/php-cron.cron" ] || fail "$cron_dir/php-cron.cron is missing after pull"
-host_cron_inode=$(inode_or_missing "$cron_dir/php-cron.cron")
+[ -e "$php_cron_file" ] || fail "$php_cron_file is missing after pull"
+# Collects what the operator has to do; it is reported at the end, after the nginx step.
+stale=
+host_cron_inode=$(inode_or_missing "$php_cron_file")
 if container_is_running php-cron; then
-  container_cron_inode=$(docker exec php-cron stat -c %i "$container_cron" 2>/dev/null || echo missing)
-  if [ "$host_cron_inode" != "$container_cron_inode" ]; then
+  if ! container_cron_inode=$(docker exec php-cron stat -c %i "$container_cron"); then
+    stale="cannot read the crontab inside php-cron; check its state. "
+  elif [ "$host_cron_inode" != "$container_cron_inode" ]; then
     echo "pull-public: php-cron bind inode is stale; restarting php-cron"
     docker restart php-cron
-    host_inode=$(inode_or_missing "$cron_dir/php-cron.cron")
+    host_inode=$(inode_or_missing "$php_cron_file")
     container_inode=$(docker exec php-cron stat -c %i "$container_cron") ||
       fail "cannot verify the php-cron bind inode"
     [ "$host_inode" = "$container_inode" ] ||
@@ -261,19 +313,36 @@ else
   echo "pull-public: nginx runtime configuration unchanged"
 fi
 
-# my.cnf is a file-level bind, so a pull that replaced it leaves mysqld on the
-# old inode. A restart interrupts the site and drops the buffer pool, so it is
-# left to the operator; the check repeats on every pull until the bind is fresh.
+# my.cnf and the PHP settings are file-level binds too, read only at the start of their
+# containers. A restart interrupts the site or a running job, so it is left to the
+# operator; the check repeats on every pull until the containers read the current files.
 if container_is_running mysql; then
   host_mysql_inode=$(inode_or_missing "$mysql_dir/my.cnf")
-  container_mysql_inode=$(docker exec mysql stat -c %i "$container_mysql_cnf" 2>/dev/null) ||
-    fail "pulled $new_head, but cannot read my.cnf inside the mysql container; check its state (restarting or crash-looping?) before restarting it"
-  if [ "$host_mysql_inode" != "$container_mysql_inode" ]; then
-    fail "pulled $new_head, but mysql still reads the previous my.cnf (host inode $host_mysql_inode, container $container_mysql_inode); restart it when convenient: docker restart --timeout 120 mysql"
+  if ! container_mysql_inode=$(docker exec mysql stat -c %i "$container_mysql_cnf" 2>/dev/null); then
+    stale="${stale}cannot read my.cnf inside the mysql container; check its state (restarting or crash-looping?) before restarting it. "
+  elif [ "$host_mysql_inode" != "$container_mysql_inode" ]; then
+    stale="${stale}mysql still reads the previous my.cnf (host inode $host_mysql_inode, container $container_mysql_inode); restart it when convenient: docker restart --timeout 120 mysql. "
+  else
+    echo "pull-public: mysql reads the current my.cnf"
   fi
-  echo "pull-public: mysql reads the current my.cnf"
 else
   echo "pull-public: mysql is stopped; it reads my.cnf when it starts"
 fi
+for php_container in php php-cron; do
+  container_is_running "$php_container" || continue
+  if ! stale_files=$(stale_php_binds "$php_container"); then
+    stale="$stale$php_container cannot be read, so its PHP settings are not checked. "
+  elif [ -n "$stale_files" ]; then
+    # Recreated and not restarted: a restart keeps the old list of mounts, so the container
+    # would not start without a removed file and would miss a file the commit added.
+    recreate="cd $repo && COMPOSE_PROFILES=certs,monitoring,hooks docker compose up -d --force-recreate --no-deps $php_container"
+    # nginx keeps the old address of php until a reload, which an invalid configuration refuses
+    [ "$php_container" != php ] || recreate="docker exec nginx nginx -t && $recreate && docker exec nginx nginx -s reload"
+    stale="$stale$php_container still reads the previous$stale_files; recreate it when convenient, php-cron while it runs no job: $recreate. "
+  else
+    echo "pull-public: $php_container reads the current PHP settings"
+  fi
+done
+[ -z "$stale" ] || fail "pulled $new_head, but $stale"
 
 echo "pull-public: deployment complete at $new_head"

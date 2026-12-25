@@ -127,11 +127,13 @@ These run on the host machine outside Docker, scheduled via `config/cron/host.cr
 Production public-repository webhook pulls run through `scripts/pull-public.sh`. The wrapper validates
 the `admin` user, repository, branch and origin; temporarily makes only the root-owned `config/cron`
 and `config/logrotate` writable; on every exit path restores root ownership, `0755` directories and
-`0644` files there; and rebinds only file-mounted cron or nginx configuration whose inode changed. It
-and `scripts/fix-rights.sh` hold a `flock` on the repository directory while they change those owners,
+`0644` files there; writes a changed crontab into the file `php-cron` has mounted, so no job is cut off
+by a restart; and rebinds nginx only when a file-mounted configuration changed. It and `scripts/fix-rights.sh` hold a `flock` on the repository directory while they change those owners,
 so the nightly permissions run and a pull wait for each other. It does not restart
 MySQL: when a pull replaces `config/mysql/my.cnf`, the wrapper and every later pull exit with an error
-naming the restart command until `mysql` is restarted onto the new file. The initial rollout
+naming the restart command until `mysql` is restarted onto the new file. The same applies to the
+file-mounted `config/php` settings of `php` and `php-cron`, where the printed command recreates the
+container. The initial rollout
 must stage the wrapper outside the worktree before switching the private updater task:
 
 ```shell
