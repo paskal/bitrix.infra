@@ -58,10 +58,16 @@ QUEUE_LEN=$(wc -l <"$QUEUE")
 BATCH=$((REMAINING < QUEUE_LEN ? REMAINING : QUEUE_LEN))
 echo "queue: $QUEUE_LEN urls, will attempt: $BATCH"
 
+# The run takes minutes and the queue may get new URLs at its head meanwhile, so the
+# batch is read from a copy, and what was processed is removed by its text below.
+BATCH_COPY=$(mktemp)
+trap 'rm -f "$BATCH_COPY"' EXIT
+cat "$QUEUE" >"$BATCH_COPY"
+
 OK=0
 FAIL=0
 ATTEMPTED=0 # URLs actually submitted (quota consumed)
-CONSUMED=0  # physical queue lines processed (used for truncation)
+CONSUMED=0  # lines of the copy processed, to be removed from the queue
 
 # `|| [ -n "$URL" ]` so a final line with no trailing newline is still processed.
 while IFS= read -r URL || [ -n "$URL" ]; do
@@ -104,16 +110,18 @@ while IFS= read -r URL || [ -n "$URL" ]; do
     echo "FAIL $URL :: $RESP"
   fi
   sleep 0.2
-done <"$QUEUE"
+done <"$BATCH_COPY"
 
-# Remove the CONSUMED physical lines from the queue head (URLs plus any blank/comment
-# lines processed). Both submitted and failed URLs consume quota, and a persistent
-# failure should not block the queue head; the operator can re-queue from the logs.
+# Remove the CONSUMED lines from the queue (URLs plus any blank/comment lines processed),
+# each as many times as it was processed: a URL added again during the run stays once.
+# Both submitted and failed URLs consume quota, and a persistent failure should not block
+# the queue head; the operator can re-queue from the logs.
 # A run with no URL accepted (API outage, e.g. HTTP 504 for every URL) keeps the queue
 # as it was, so the batch is retried on the next run instead of being dropped.
 REMOVED=0
 if [ "$CONSUMED" -gt 0 ] && [ "$OK" -gt 0 ]; then
-  tail -n +"$((CONSUMED + 1))" "$QUEUE" >"$QUEUE.tmp"
+  head -n "$CONSUMED" "$BATCH_COPY" |
+    awk 'NR == FNR { done[$0]++; next } done[$0] > 0 { done[$0]--; next } { print }' - "$QUEUE" >"$QUEUE.tmp"
   mv "$QUEUE.tmp" "$QUEUE"
   REMOVED=$CONSUMED
 fi
