@@ -443,7 +443,7 @@ To start the regular production stack: `COMPOSE_PROFILES=certs,monitoring,hooks 
 
 - `logrotate` directory contains the rotation configs listed under [Automation](#automation-host-cron), applied on the host via symlinks in `/etc/logrotate.d/` pointing to `config/logrotate/*`. The symlinks are created by `scripts/disaster-recovery.sh`; on a fresh manual setup, run `ln -sf /web/config/logrotate/* /etc/logrotate.d/` once.
 
-- `zabbix` directory — the `zabbix-agent2` image build, `mysql-session.conf.example` for the MySQL named session and `templates/`: Zabbix templates for backup freshness, the Docker host, site and subdomain checks, content checks, PHPStan, and the `favor-group-*` automation templates, which are site-specific and kept here for versioning
+- `zabbix` directory — the `zabbix-agent2` image build, `mysql-session.conf.example` for the MySQL named session and `templates/`: Zabbix templates for backup freshness, PHPStan and Linux software RAID; site-specific templates live in the private overlay
 
 - `adminer/mysql-socket.ini` — PHP setting that points adminer at the MySQL socket
 

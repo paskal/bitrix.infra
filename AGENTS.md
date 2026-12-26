@@ -168,11 +168,6 @@ its dependent items with their history and triggers. The Linux 8.0 import droppe
 master of every discovered filesystem item until the hourly `vfs.fs.get[short]` discovery ran; it
 was deleted by hand once nothing depended on it.
 
-In 8.0 a trapper item without explicit allowed hosts takes the global macro
-`{$TRAPPER.ALLOWED_HOSTS}`. It is `0.0.0.0/0,::/0` since 29.11.2026 (the default was `127.0.0.1,::1`),
-because the templates in `config/zabbix/templates/` define trapper items without allowed hosts and
-rely on it; port 10051 itself is allow-listed by the firewall (section below).
-
 The Python snippets here need `zabbix-utils` 2.0.5 or newer: 2.0.4 refuses API 8.0.
 
 ## PHPStan Monitoring
@@ -299,7 +294,7 @@ Decided by Dmitry after the September alert review (141 problems, about 15 real)
 |---|---|---|
 | `MySQL: Number of internal temporary tables created per second is high` (template trigger 21204, host 17757) and `MySQL: Number of temporary files created per second is high` (21203, host 17554) | template `MySQL by Zabbix agent 2 active` (id 10635), **database only** | `status` 1 (disabled). The on-disk temp-tables trigger (21202) stays on: September maximum 0.08 per second against a threshold of 60. |
 | `FS [.../mysql-local.conf]: Space is low / critically low` (21840, 21842), the /web volume | two host macros on `favor-group.ru_yandex.cloud.host` (10350), **database only**: `{$VFS.FS.PUSED.MAX.WARN:"/etc/zabbix/zabbix_agent2.d/plugins.d/mysql-local.conf"}` = 85 and `...MAX.CRIT:...` = 92 | 5-minute window kept, recovery 5 points lower (80 and 87). The nightly backup (01:05 UTC) lifts the volume about 12 points for minutes, so 90 fired on any day with a baseline above 78. |
-| `Silent 5xx responses on user-facing pages` (21551) | template `Favor-group docker host monitoring` (10353), **database only**; `bitrix.infra-private` `zabbix/templates/favor-group-technical-monitoring.yaml` describes a different, unlinked template (10370), so importing it does not change the live trigger | fires when one 6-minute window holds 10 or more 5xx lines, kept 30 minutes (`max(count,30m)>=10`). New numeric item `... , count`; it reports 0 between 03:25 and 03:50 UTC every day so the scheduled kernel reboot (nginx answers 502 for about ten seconds) does not alert. Edit the live trigger through the API. |
+| `Silent 5xx responses on user-facing pages` (21551) | template `Favor-group docker host monitoring` (10353), **database only**; the private overlay's `zabbix/templates/favor-group-technical-monitoring.yaml` describes a different, unlinked template (10370), so importing it does not change the live trigger | fires when one 6-minute window holds 10 or more 5xx lines, kept 30 minutes (`max(count,30m)>=10`). New numeric item `... , count`; it reports 0 between 03:25 and 03:50 UTC every day so the scheduled kernel reboot (nginx answers 502 for about ten seconds) does not alert. Edit the live trigger through the API. |
 | `SMART: [{#NAME}]: Average disk temperature is too high` and `... is critical` (trigger prototypes 19461, 19460, and the discovered triggers on host 10350) | template `SMART by Zabbix agent 2 active` (10537), **database only** | `status` 1 (disabled) since 16.10.2026: Dmitry does not want temperature alerts. An NVMe that overheats still sets its critical warning flag, which fires `Check returned "DISK FAILING"`. |
 | Maintenance `Nightly auto-restart window` (id 6) | hosts `favor-group.ru_yandex.cloud.host` (10350) and `Zabbix server` (10084), **database only** | daily 03:20–03:55 UTC with data collection, covering the 03:25 unattended-upgrades run (Docker and MySQL restarts) and the 03:41 automatic reboot. A problem that clears inside the window is never sent; one still open at 03:55 is sent then, because every action pauses operations for suppressed problems. Verified 31.10.2026 by injecting a problem into a test maintenance: suppressed with no alert, sent within 30 s of the maintenance ending. |
 
