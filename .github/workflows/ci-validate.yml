@@ -72,3 +72,17 @@ jobs:
             ! -name "*.py" ! -name "*.txt" ! -name "*.md" \
             -print0 | xargs -0 file | grep -E 'shell script|POSIX shell' | cut -d: -f1 | \
             xargs -r shellcheck --severity=error
+
+  recipes:
+    name: recipes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check PHP syntax
+        run: find recipes -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Run the cron job test
+        run: php recipes/cron-job/test.php

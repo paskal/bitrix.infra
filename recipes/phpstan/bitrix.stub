@@ -1,0 +1,43 @@
+<?php
+
+// Bitrix declares these as «either of two types», and PHPStan then rejects every method that only one of them has.
+// The stubs name the type a site really gets.
+
+namespace Bitrix\Main;
+
+abstract class Application
+{
+    /**
+     * @param string $name
+     * @return \Bitrix\Main\DB\Connection
+     */
+    public static function getConnection($name = "") {}
+
+    /** @return \Bitrix\Main\HttpContext */
+    public function getContext() {}
+}
+
+abstract class Context
+{
+    /** @return \Bitrix\Main\HttpRequest */
+    public function getRequest() {}
+
+    /** @return \Bitrix\Main\HttpResponse */
+    public function getResponse() {}
+}
+
+// PHPStan checks this file on its own, so the types named above have to be declared in it.
+
+class HttpContext extends Context {}
+
+abstract class Request {}
+
+class HttpRequest extends Request {}
+
+abstract class Response {}
+
+class HttpResponse extends Response {}
+
+namespace Bitrix\Main\DB;
+
+abstract class Connection {}

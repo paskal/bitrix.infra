@@ -1,0 +1,52 @@
+# What PHPStan cannot find out about Bitrix by itself. Include it from your own configuration:
+#
+#     includes:
+#         - bitrix.neon
+#
+# Paths below that start with */ match in any directory. The only thing to set is $modules in bitrix-bootstrap.php.
+parameters:
+    stubFiles:
+        - bitrix.stub
+    bootstrapFiles:
+        - bitrix-bootstrap.php
+    # Their value depends on the page, the site or the entry point. Without this every «if (!defined('B_PROLOG_INCLUDED')
+    # || B_PROLOG_INCLUDED !== true) die();» is reported as a comparison that is always false.
+    dynamicConstantNames:
+        - B_PROLOG_INCLUDED
+        - ADMIN_SECTION
+        - SITE_ID
+        - SITE_DIR
+        - SITE_TEMPLATE_ID
+        - SITE_TEMPLATE_PATH
+        - LANGUAGE_ID
+        - POST_FORM_ACTION_URI
+    ignoreErrors:
+        # The framework includes these files with the variables already set. The names are listed, so a variable you
+        # forgot to set is still reported.
+        -
+            identifier: variable.undefined
+            message: '#^Variable \$(this|APPLICATION|USER|DB|arResult|arParams|component|componentName|componentPath|componentTemplate|parentComponentName|parentComponentPath|parentComponentTemplate|templateName|templateFile|templateFolder|templateData) might not be defined\.$#'
+            paths:
+                - */templates/*
+                - */components/*
+            reportUnmatched: false
+        # Entry points get only these four from prolog_before.php. $arResult in a cron job is a mistake and stays visible.
+        -
+            identifier: variable.undefined
+            message: '#^Variable \$(APPLICATION|USER|DB|CACHE_MANAGER) might not be defined\.$#'
+            reportUnmatched: false
+        # The usual first lines of a template name several injected variables in one comment.
+        -
+            identifier: varTag.differentVariable
+            path: */templates/*
+            reportUnmatched: false
+        -
+            identifier: varTag.variableNotFound
+            path: */templates/*
+            reportUnmatched: false
+        # The first line of result_modifier.php in copies of the standard catalogue templates. The method belongs to the
+        # catalogue components, while getComponent() is declared to return the base class.
+        -
+            message: '#^Call to an undefined method CBitrixComponent::applyTemplateModifications\(\)\.$#'
+            path: */templates/*
+            reportUnmatched: false

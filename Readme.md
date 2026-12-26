@@ -185,6 +185,8 @@ Both scopes use `scanDirectories` against the live `/web/prod/bitrix/modules` tr
 | `logs/phpstan/owned_errors_count.txt` | Single integer the Zabbix agent reads |
 | `logs/phpstan/owned-latest.json` | Full findings, file + line + identifier — open this when the trigger fires |
 
+The [`recipes/phpstan`](recipes/README.md#phpstan-that-understands-bitrix) files tell PHPStan what it cannot find out about Bitrix by itself: class aliases, exact return types and the variables the framework sets. Copy them into `private/phpstan` and include `bitrix.neon` from your neon.
+
 **How to enable in your own fork:**
 
 1. **Mount the neon configs and log directory.** `docker-compose.yml` already wires this up — `private/phpstan` is mounted read-only into the `php` and `php-cron` containers at `/phpstan`, and `logs/phpstan` is mounted read-write into both PHP containers and read-only into `zabbix-agent`. Create the host log directory before first start, owned by the UID/GID of the `php` container's `www-data` user, 1000:1000 in this repo's images: `mkdir -p logs/phpstan && sudo chown 1000:1000 logs/phpstan && sudo chmod 2775 logs/phpstan`. With another image, check `docker exec php id www-data` once it runs and adjust. The setgid bit keeps group inheritance for files PHPStan writes. **If your PHP container is not named `php` / `php-cron`,** also edit the two `docker exec -u www-data … php` lines in `scripts/phpstan-scan.sh` to match your container names.
@@ -214,6 +216,10 @@ Both scopes use `scanDirectories` against the live `/web/prod/bitrix/modules` tr
    3. The failure-marker trigger only fires when the script writes a sentinel — it is silent on a healthy fresh install regardless of order.
 
 The single weekly scan takes ~2–4 minutes on a Cascade Lake 8-vCPU host (cold cache; warm re-run is ~1 minute). `flock` prevents the cron run from colliding with a manual invocation.
+
+### Recipes for site code
+
+[`recipes`](recipes/README.md) holds small pieces for the Bitrix site itself, to copy into any project: a PHPStan configuration that understands Bitrix, a guard that makes a crashed cron job exit with an error, and directory properties that load a whole directory at once in place of one query per value.
 
 ### Bitrix configuration
 
@@ -462,6 +468,10 @@ Maintenance and utility scripts for the infrastructure. See [scripts/README.md](
 ### /bin
 
 CLI tools: `fgmysql` (read-only MySQL access via SSH tunnel) and `search-reindex` (Yandex/Bing URL reindexing). See [scripts/README.md](scripts/README.md#bin-directory-tools) for setup and usage.
+
+### /recipes
+
+PHP and PHPStan recipes for the site code. See [recipes/README.md](recipes/README.md).
 
 ### /web
 
