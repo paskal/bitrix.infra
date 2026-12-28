@@ -53,6 +53,9 @@ jobs:
           context: ${{ matrix.image.context }}
           platforms: ${{ matrix.arch.platform }}
           outputs: type=image,name=${{ matrix.image.registry-image }},push-by-digest=true,name-canonical=true,push=true
+          # Alpine edge packages change while the alpine:edge digest stays the same, so a cached
+          # package layer keeps an outdated nginx
+          no-cache: ${{ matrix.image.name == 'nginx' }}
           cache-from: type=gha,scope=${{ matrix.image.name }}-${{ matrix.arch.artifact-suffix }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}-${{ matrix.arch.artifact-suffix }}
 
