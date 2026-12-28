@@ -17,7 +17,7 @@ flowchart TB
         Nginx -->|"static files"| Web["Web Files<br>prod / dev"]
 
         PHP -->|"Unix socket"| MySQL[("Percona MySQL 8.4<br>(socket-only, no TCP)")]
-        PHP --> Memcached["Memcached<br>Cache (2 GB)"]
+        PHP --> Memcached["Memcached<br>Cache (3 GB)"]
         PHP --> MemSessions["Memcached<br>Sessions (128 MB)"]
         PHP --> Web
 

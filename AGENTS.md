@@ -27,7 +27,7 @@ In the Bitrix wizard: DB host = `localhost`, DB name / user / password from `pri
 | Bitrix HTTP wizard rejects sessions (Firefox/curl) | `session.cookie_secure = Off` via a gitignored local override (see "Local overrides" in Readme.md) — do not edit the tracked ini |
 | 502s + php-fpm SIGSEGV after install on arm64 | PHP 8.4 opcache JIT crash — `opcache.jit = disable` in the same local override |
 | `fix-rights.sh` without sudo | Creates the required directories and skips ownership fixes (sufficient on macOS Docker Desktop); the chowns matter on Linux hosts — use sudo there |
-| Adding TLS | Provide a dhparam file ≥2048 bits (`openssl dhparam -out private/letsencrypt/dhparams.pem 2048`) and declare `ssl_dhparam` per vhost in the private overlay |
+| Adding TLS | Declare the certificate and key per vhost in the private overlay; no dhparam file is needed, the cipher list has no DHE suites |
 | macOS bind-mount changes invisible | Docker Desktop bind mounts sometimes need `docker compose restart` → force-recreate to pick up inode changes |
 | File-level mounts track inodes | Deploy config changes with `tee` (write in-place) rather than `rsync`/`git pull`; see Readme.md nginx deploy notes |
 | `my.cnf` is sized for a dedicated server | `innodb_buffer_pool_size = 4G`, so the host needs at least 8 GB of RAM (on 4 GB the kernel kills mysqld during initialisation and the container restarts in a loop); shrink via a gitignored compose override mounting your own cnf (see "Local overrides" in Readme.md) — keeps the tree clean |
