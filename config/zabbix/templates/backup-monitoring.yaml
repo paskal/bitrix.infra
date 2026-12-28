@@ -15,7 +15,7 @@ zabbix_export:
         Key design: the status files are written on success only, so a failing backup leaves the
         file STALE — the freshness triggers catch a silently-broken pipeline that an
         "is there a file" check would miss. Caught 2026-06-13: six consecutive MySQL dumps were
-        20-byte empty gzips for ~44h with no alert. See bitrix.infra README/CLAUDE.md.
+        20-byte empty gzips for ~44h with no alert. See the bitrix.infra README.
       groups:
         - name: Backups
       items:

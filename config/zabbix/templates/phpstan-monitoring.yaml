@@ -10,7 +10,7 @@ zabbix_export:
       description: |
         Reads the integer count of PHPStan owned-scope errors from /var/log/phpstan/owned_errors_count.txt (written weekly by bitrix.infra/scripts/phpstan-scan.sh) and alerts when the count is not zero.
         
-        Downstream forks may want to rename the "PHPStan" template group to something matching their existing grouping. See bitrix.infra README and CLAUDE.md "PHPStan monitoring" sections for the full pipeline (cron → scan script → count file → Zabbix agent system.run).
+        Downstream forks may want to rename the "PHPStan" template group to something matching their existing grouping. See bitrix.infra README and AGENTS.md "PHPStan monitoring" sections for the full pipeline (cron → scan script → count file → Zabbix agent system.run).
       groups:
         - name: PHPStan
       items:
@@ -25,7 +25,7 @@ zabbix_export:
             
             Sentinel: when the count file is missing or unreadable (operator rm, disk corruption, permission drift), the shell falls back to `echo 99999`. That value is intentionally far outside any plausible real finding count so the count trigger fires loudly instead of silently green-ing on 0. Real failures usually also raise the failure-marker and 8d freshness triggers, but the 99999 sentinel covers the corner case where the XML is fresh but the count file alone got deleted.
             
-            See bitrix.infra README + CLAUDE.md "PHPStan monitoring" for the full pipeline and how to run a manual scan or switch to the diagnostic scope.
+            See bitrix.infra README + AGENTS.md "PHPStan monitoring" for the full pipeline and how to run a manual scan or switch to the diagnostic scope.
           tags:
             - tag: Application
               value: PHPStan
